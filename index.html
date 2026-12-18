@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Panel · PideDirecto</title>
+  <meta name="theme-color" content="#121418">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="PideDirecto">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/panel.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <span class="logo" id="brandLogo">PD</span>
+        <span class="brand-name" id="brandName">PideDirecto</span>
+      </div>
+      <nav class="nav">
+        <a href="#/inicio" data-route="inicio"><span class="ico">◧</span> Inicio</a>
+        <a href="#/negocios" data-route="negocios"><span class="ico">▦</span> Negocios</a>
+        <a href="#/pedidos" data-route="pedidos"><span class="ico">☰</span> Pedidos</a>
+        <a href="#/cobros" data-route="cobros"><span class="ico">$</span> Cobros</a>
+        <a href="#/ajustes" data-route="ajustes"><span class="ico">⚙</span> Ajustes</a>
+      </nav>
+      <div class="sidebar-foot">
+        Datos de ejemplo.<br>Se guardan solo en este navegador.
+      </div>
+    </aside>
+    <div class="backdrop" id="backdrop" data-action="closeSidebar"></div>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" data-action="openSidebar" aria-label="Abrir menú">☰</button>
+        <h1 id="pageTitle">Inicio</h1>
+        <div class="top-actions" id="topActions"></div>
+      </header>
+      <section class="view" id="view"></section>
+    </main>
+  </div>
+
+  <div class="modal hidden" id="modal" data-action="modalBackdrop">
+    <div class="modal-card" id="modalBody"></div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script src="js/data.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
