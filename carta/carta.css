@@ -170,3 +170,12 @@ button { font: inherit; cursor: pointer; }
 .seguimiento a { color: var(--ink); font-weight: 600; padding: 6px 0; }
 .seguimiento.preparando, .seguimiento.listo { border-color: #1d8a4a; background: #eefaf2; }
 .seguimiento.rechazado, .seguimiento.cancelado { border-color: #c4320a; background: #fff3ee; }
+
+/* respuesta del local */
+#respuesta { width: min(420px, calc(100% - 32px)); margin: auto; padding: 22px; border: 0; border-radius: 22px; color: var(--ink); background: #fff; }
+#respuesta::backdrop { background: rgb(0 0 0 / .5); }
+#respuesta div { padding: 14px 16px; margin-bottom: 12px; border-radius: 14px; background: #eefaf2; border-left: 6px solid #1d8a4a; }
+#respuesta .rechazado, #respuesta .cancelado { background: #fff3ee; border-color: #c4320a; }
+#respuesta small { color: var(--muted); }
+#respuesta h2 { margin: 2px 0 4px; font-size: 21px; }
+#respuesta p { margin: 0; }

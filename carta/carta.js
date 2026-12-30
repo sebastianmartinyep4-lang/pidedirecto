@@ -253,7 +253,7 @@ function abrirOpciones(id) {
 
 // ---------- pedidos en línea ----------
 let mesa = "";   // viene en el enlace del QR: ?n=local&mesa=4
-let miPedido = null; // último pedido enviado desde este celular
+let misPedidos = []; // pedidos enviados desde este celular, el más nuevo primero
 const FIN = ["entregado", "rechazado", "cancelado"];
 async function llamar(funcion, datos) {
   let r, cuerpo;
@@ -267,9 +267,14 @@ async function llamar(funcion, datos) {
   const propio = /^(P0001|PD\d+)$/.test(cuerpo.code || "");
   throw Object.assign(new Error(propio ? cuerpo.message : "No se pudo enviar. Intenta otra vez."), { code: cuerpo.code });
 }
-const pedidoKey = () => "pedido_" + n.id;
-function recordarPedido(p) { miPedido = p; localStorage.setItem(pedidoKey(), JSON.stringify(p)); }
-function olvidarPedido() { miPedido = null; localStorage.removeItem(pedidoKey()); }
+const pedidosKey = () => "pedidos_" + n.id;
+const guardarPedidos = () => localStorage.setItem(pedidosKey(), JSON.stringify(misPedidos));
+function recordarPedido(p) {
+  const i = misPedidos.findIndex((x) => x.id === p.id);
+  if (i < 0) misPedidos = [p, ...misPedidos.filter((x) => x.estado !== "entregado")]; else misPedidos[i] = p;
+  guardarPedidos();
+}
+function olvidarPedido(id) { misPedidos = misPedidos.filter((p) => p.id !== id); guardarPedidos(); }
 const hora = (t) => new Date(t).toLocaleTimeString("es-EC", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Guayaquil" });
 
 async function cargarCarta() {
@@ -286,11 +291,10 @@ async function conectar() {
   carrito = JSON.parse(sessionStorage.getItem(carritoKey) || "{}");
   const pedida = parametros.get("mesa") || "";
   mesa = n.mesas.includes(pedida) && n.formas.includes("local") ? pedida : "";
-  miPedido = JSON.parse(localStorage.getItem(pedidoKey()) || "null");
   // un pedido de hace más de 6 horas ya no interesa
-  if (miPedido && Date.now() - Date.parse(miPedido.creado) > 6 * 36e5) olvidarPedido();
+  misPedidos = JSON.parse(localStorage.getItem(pedidosKey()) || "[]").filter((p) => Date.now() - Date.parse(p.creado) < 6 * 36e5);
   render();
-  if (miPedido) seguir();
+  seguir();
 }
 function renderAviso(titulo, texto, extra = "") {
   document.title = "Carta digital";
@@ -333,38 +337,59 @@ async function enviarEnLinea(f, d, ls) {
   } finally { enviando = false; }
 }
 
-function seguimientoHTML() {
-  const p = miPedido;
-  if (!p) return "";
-  const [titulo, texto] = {
+const estadoEnPalabras = (p) => ({
     nuevo: ["Esperando al local", "Ya tienen tu pedido. Aquí verás cuando lo acepten."],
     preparando: ["Pedido aceptado", p.para ? `Estará listo cerca de las ${hora(p.para)}.` : "Lo están preparando."],
     listo: { retiro: ["Listo para retirar", "Ya puedes pasar por él."], delivery: ["Tu pedido está listo", "Sale pronto a tu dirección."], local: ["Tu pedido está listo", "Ya te lo llevan."] }[p.tipo],
     entregado: p.tipo === "delivery" ? ["Salió a entrega", "Va en camino a tu dirección."] : ["Pedido entregado", "Gracias por pedir directo."],
-    rechazado: ["El local no pudo aceptar tu pedido", p.motivo],
-    cancelado: ["Tu pedido se canceló", p.motivo],
-  }[p.estado];
+    rechazado: ["El local rechazó tu pedido", p.motivo ? `Motivo: ${p.motivo}.` : "Escríbele al local si quieres saber por qué."],
+    cancelado: ["El local canceló tu pedido", p.motivo ? `Motivo: ${p.motivo}.` : "Escríbele al local si quieres saber por qué."],
+  }[p.estado]);
+const seguimientoHTML = () => misPedidos.map((p) => {
+  const [titulo, texto] = estadoEnPalabras(p);
   return `<section class="seguimiento ${p.estado}" role="status"><small>Pedido #${p.num} · ${money(p.total)}</small><b>${titulo}</b><span>${esc(texto)}</span>
-    <div>${n.whatsapp ? `<a href="https://wa.me/${internacional(n.whatsapp)}?text=${encodeURIComponent(`Hola, escribo por mi pedido #${p.num}`)}" target="_blank" rel="noopener">Escribir al local</a>` : ""}${FIN.includes(p.estado) ? `<button class="link-btn" data-action="otroPedido">Cerrar</button>` : ""}</div></section>`;
-}
+    <div>${n.whatsapp ? `<a href="https://wa.me/${internacional(n.whatsapp)}?text=${encodeURIComponent(`Hola, escribo por mi pedido #${p.num}`)}" target="_blank" rel="noopener">Escribir al local</a>` : ""}${FIN.includes(p.estado) ? `<button class="link-btn" data-action="otroPedido" data-id="${p.id}">Cerrar</button>` : ""}</div></section>`;
+}).join("");
 // 0991234567 (Ecuador) -> 593991234567
 const internacional = (t) => soloDigitos(t).replace(/^0(?=\d{9}$)/, "593");
-let espera;
+// La respuesta del local se muestra encima de todo: el cliente puede estar viendo la carta más abajo.
+let avisos = [];
+function avisarCambio(p) {
+  avisos = [p, ...avisos.filter((x) => x.id !== p.id)];
+  let d = $("#respuesta");
+  if (!d) {
+    d = document.createElement("dialog"); d.id = "respuesta";
+    d.addEventListener("close", () => { avisos = []; });
+    document.body.append(d);
+  }
+  d.innerHTML = avisos.map((x) => { const [titulo, texto] = estadoEnPalabras(x); return `<div class="${x.estado}"><small>Pedido #${x.num}</small><h2>${titulo}</h2><p>${esc(texto)}</p></div>`; }).join("")
+    + `<form method="dialog"><button class="enviar">Entendido</button></form>`;
+  if (!d.open) d.showModal();
+  navigator.vibrate?.([200, 100, 200]);
+}
+let espera, preguntando = false;
 async function seguir() {
   clearTimeout(espera);
-  if (!miPedido || FIN.includes(miPedido.estado)) return;
-  if (document.visibilityState === "visible") {
-    try {
-      const p = await llamar("ver_pedido", { p_id: miPedido.id });
-      if (!miPedido) return;
-      if (!p) olvidarPedido();
-      else if (p.estado !== miPedido.estado) recordarPedido(p);
-      if ($("#seguimiento")) $("#seguimiento").innerHTML = seguimientoHTML();
-    } catch (e) { /* reintenta en la próxima vuelta */ }
+  const activos = misPedidos.filter((p) => !FIN.includes(p.estado));
+  if (!activos.length) return;
+  if (document.visibilityState === "visible" && !preguntando) {
+    preguntando = true;
+    await Promise.all(activos.map(async ({ id }) => {
+      try {
+        const p = await llamar("ver_pedido", { p_id: id }), antes = misPedidos.find((x) => x.id === id);
+        if (!antes) return;
+        if (!p) return olvidarPedido(id);
+        if (p.estado === antes.estado) return;
+        recordarPedido(p);
+        if (p.estado !== "entregado") avisarCambio(p);
+      } catch (e) { /* reintenta en la próxima vuelta */ }
+    }));
+    preguntando = false;
+    if ($("#seguimiento")) $("#seguimiento").innerHTML = seguimientoHTML();
   }
-  clearTimeout(espera); espera = setTimeout(seguir, 8000);
+  clearTimeout(espera); espera = setTimeout(seguir, misPedidos.some((p) => p.estado === "nuevo") ? 4000 : 8000);
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && miPedido) seguir(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") seguir(); });
 
 // ---------- eventos ----------
 document.addEventListener("click", (e) => {
@@ -383,7 +408,7 @@ document.addEventListener("click", (e) => {
       $("#totalBtn").textContent = money(total());
     }
   } else if (a === "elegir") abrirOpciones(el.dataset.id);
-  else if (a === "otroPedido") { olvidarPedido(); render(); }
+  else if (a === "otroPedido") { olvidarPedido(el.dataset.id); render(); }
   else if (a === "reintentar") conectar();
   else if (a === "abrirPedido") abrirPedido();
   else if (a === "cerrar") cerrarPedido();
