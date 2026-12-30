@@ -408,7 +408,7 @@ async function seguir() {
         if (!p) return olvidarPedido(id);
         if (p.estado === antes.estado) return;
         recordarPedido(p);
-        if (p.estado !== "entregado") avisarCambio(p);
+        avisarCambio(p);
       } catch (e) { /* reintenta en la próxima vuelta */ }
     }));
     preguntando = false;
