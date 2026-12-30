@@ -156,3 +156,17 @@ button { font: inherit; cursor: pointer; }
   padding: 10px 16px; border-radius: 12px; opacity: 0; pointer-events: none; transition: .2s; z-index: 30; font-weight: 500;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- pedidos en línea ---------- */
+.linea small { display: block; color: var(--muted); font-size: 13px; }
+.opciones { border: none; margin: 0; padding: 0; }
+.opciones legend { font-weight: 700; margin-bottom: 8px; padding: 0; }
+.enviar:disabled { opacity: .6; }
+.seguimiento { margin: 16px 16px 0; padding: 16px; border-radius: 18px; background: #fff; border: 2px solid var(--c); display: flex; flex-direction: column; gap: 2px; }
+.seguimiento small { color: var(--muted); }
+.seguimiento b { font-size: 19px; }
+.seguimiento div { display: flex; align-items: center; gap: 16px; margin-top: 8px; }
+.seguimiento div:empty { display: none; }
+.seguimiento a { color: var(--ink); font-weight: 600; padding: 6px 0; }
+.seguimiento.preparando, .seguimiento.listo { border-color: #1d8a4a; background: #eefaf2; }
+.seguimiento.rechazado, .seguimiento.cancelado { border-color: #c4320a; background: #fff3ee; }
