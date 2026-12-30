@@ -12,6 +12,13 @@ const TIPOS = {
 };
 const ESTADOS = { nuevo: "Por aceptar", preparando: "Preparando", listo: "Listos" };
 const VISTAS = { pedidos: "Pedidos", tomar: "Tomar orden", hoy: "Hoy", carta: "Carta", local: "Mi local" };
+const ICONOS = {
+  pedidos: svg('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9.500 8h5M9.500 12h5"/>'),
+  tomar: svg('<path d="M4 20l1-4L16 5l3 3L8 19zM13.500 7.500l3 3"/>'),
+  hoy: svg('<path d="M5 20v-6M12 20V5M19 20v-9"/>'),
+  carta: svg('<path d="M12 6c-2-1.700-5-2-8-1.500V19c3-.5 6-.2 8 1.500 2-1.700 5-2 8-1.500V4.500C17 4 14 4.300 12 6zM12 6v14.500"/>'),
+  local: svg('<path d="M4 10l1.500-6h13L20 10M5 10v10h14V10M4 10h16M10 20v-5h4v5"/>'),
+};
 const ESTADO_LOCAL = { pendiente: "En revisión", activo: "Activo", pausado: "Pausado", rechazado: "Rechazado" };
 
 const guardado = (k, v) => { try { if (v !== undefined) localStorage.setItem(k, v); return localStorage.getItem(k); } catch { return null; } };
@@ -210,11 +217,13 @@ function comanda(p) {
   const tiempo = p.estado === "preparando"
     ? (falta < 0 ? `<span class="tarde">${-falta} min tarde</span>` : `<span>Listo en <b>${falta} min</b></span>`)
     : `<span class="${p.estado === "nuevo" && espera >= 5 ? "tarde" : ""}">Hace ${espera} min</span>`;
+  // cuánto va del tiempo prometido al cliente
+  const avance = p.estado === "preparando" && p.para ? `<div class="avance ${falta < 0 ? "pasado" : ""}"><i style="width:${Math.round(limite((Datos.ahora() - p.creado) / Math.max(MIN, p.para - p.creado), 1) * 100)}%"></i></div>` : "";
   const sigue = { nuevo: "Aceptar", preparando: "Está listo", listo: p.tipo === "delivery" ? "Salió a entrega" : p.tipo === "local" ? "Servido" : "Entregado" }[p.estado];
-  return `<article class="comanda ${p.recien ? "llega" : ""}">
+  return `<article class="comanda es-${p.estado} ${p.recien ? "llega" : ""}">
     <h3 class="tipo t-${p.tipo}">${icono}${nombre}${p.mesa ? `<button class="verMesa" data-a="verMesa" data-v="${esc(p.mesa)}" aria-label="Ver mesa ${esc(p.mesa)} en el croquis">Mesa ${esc(p.mesa)}</button>` : `<span>${esc(p.llegada)}</span>`}</h3>
     <div class="cuerpo">
-      <div class="meta"><span><b>#${p.num}</b> ${esc(p.cliente)}</span>${tiempo}</div>
+      <div class="meta"><span><b>#${p.num}</b> ${esc(p.cliente)}</span>${tiempo}</div>${avance}
       <p class="origen">${p.origen === "menu" ? "Del menú digital" : "Tomada en el local"}</p>
       <ul class="items">${p.items.map((i) => `<li><b>${i.cant}×</b><span>${esc(i.nombre)}${i.detalle ? `<small>${esc(i.detalle)}</small>` : ""}</span></li>`).join("")}</ul>
       ${p.nota ? `<p class="nota">${esc(p.nota)}</p>` : ""}
@@ -339,8 +348,8 @@ const otras = {
   entrar: entrada,
   confirmar: () => pantalla("Revisa tu correo", "Te enviamos un enlace para confirmar tu cuenta. Después vuelve aquí y entra.", `<button class="sec" data-a="alternar">Entrar</button>`),
   registro: () => pantalla("Registra tu local", "Es lo último para terminar tu cuenta.", `<form id="registrar"><label class="campo">Nombre del local<input name="nombre" required maxlength="60" value="${esc(s.datos.nombre)}"></label><label class="campo">WhatsApp del local<input name="whatsapp" required inputmode="tel" maxlength="25" value="${esc(s.datos.whatsapp)}"></label><button class="pri">Registrar</button></form><p style="margin-top:18px"><button class="sec" data-a="salir">Cerrar sesión</button></p>`),
-  admin: () => `<main><div class="ancho"><h2>Locales</h2><p>Activa un local cuando esté listo para recibir pedidos. Puedes preparar su carta y su croquis; sus pedidos solo los ve el local.</p>
-    <div class="bloque">${s.lista.map((n) => `<div class="fila" style="flex-wrap:wrap"><div style="flex:1 1 200px">${esc(n.nombre)} <span class="marca estado-${n.estado}">${ESTADO_LOCAL[n.estado]}</span><small>${esc(n.whatsapp)} · registrado el ${new Date(n.creado).toLocaleDateString("es-EC")}</small></div>
+  admin: () => `<div class="tope"><img src="../icons/siganomas-claro.svg" alt="Siganomás"></div><main><div class="ancho"><h2>Locales</h2><p>Activa un local cuando esté listo para recibir pedidos. Puedes preparar su carta y su croquis; sus pedidos solo los ve el local.</p>
+    <div class="bloque">${s.lista.map((n) => `<div class="fila negocio"><div>${esc(n.nombre)} <span class="marca estado-${n.estado}">${ESTADO_LOCAL[n.estado]}</span><small>${esc(n.whatsapp)} · registrado el ${new Date(n.creado).toLocaleDateString("es-EC")}</small></div>
       ${n.estado === "pendiente" ? `<button class="sec" data-a="estadoLocal" data-v="${n.id}" data-n="rechazado">Rechazar</button>` : ""}<button class="sec" data-a="preparar" data-v="${n.id}">Preparar</button><button class="${n.estado === "activo" ? "sec" : "pri"}" data-a="estadoLocal" data-v="${n.id}" data-n="${n.estado === "activo" ? "pausado" : "activo"}">${n.estado === "activo" ? "Pausar" : "Activar"}</button></div>`).join("") || `<p class="vacio">Todavía no se registra ningún local.</p>`}</div>
     ${bloqueAvisos()}
     <button class="sec" data-a="reintentar">Actualizar</button> <button class="sec" data-a="salir">Cerrar sesión</button></div></main>`,
@@ -355,11 +364,12 @@ function pintar() {
   if (s.etapa !== "local") { $("#app").innerHTML = otras[s.etapa](); return; }
   const n = s.miembro ? porAceptar() : 0;
   document.title = (n ? `(${n}) ` : "") + L.nombre;
-  $("#app").innerHTML = `${cinta()}
-    <header><div class="quien"><span class="inicial">${esc(L.nombre[0].toUpperCase())}</span><h1>${esc(L.nombre)}</h1></div>
-      <nav>${vistas_().map((k) => `<button data-a="vista" data-v="${k}" ${s.vista === k ? 'aria-current="page"' : ""}>${VISTAS[k]}${k === "pedidos" && n ? ` (${n})` : ""}</button>`).join("")}</nav>
-      <button class="abierto ${L.abierto ? "" : "no"}" data-a="abrir" aria-pressed="${L.abierto}"><i></i>${L.abierto ? "Abierto" : "Cerrado"}</button></header>
-    <main>${vistas[s.vista]()}</main>`;
+  $("#app").innerHTML = `${cinta()}<div class="marco">
+    <header><div class="quien"><span class="inicial" style="--c:${esc(L.color)}">${esc(L.nombre[0].toUpperCase())}</span><h1>${esc(L.nombre)}</h1></div>
+      <button class="abierto ${L.abierto ? "" : "no"}" data-a="abrir" aria-pressed="${L.abierto}"><i></i>${L.abierto ? "Abierto" : "Cerrado"}</button>
+      <nav>${vistas_().map((k) => `<button data-a="vista" data-v="${k}" ${s.vista === k ? 'aria-current="page"' : ""}>${ICONOS[k]}<span>${VISTAS[k]}</span>${k === "pedidos" && n ? `<b aria-label="${n} por aceptar">${n}</b>` : ""}</button>`).join("")}</nav>
+      <img class="firma" src="../icons/siganomas-claro.svg" alt="Siganomás"></header>
+    <main>${vistas[s.vista]()}</main></div>`;
   L.pedidos.forEach((p) => delete p.recien);
 }
 // Redibuja por un cambio que llegó de fuera, sin borrar lo que se está escribiendo ni mover la página.
@@ -500,7 +510,7 @@ const acciones = {
   },
   borrarPlato(d) {
     const p = L.carta.find((x) => x.id === d.v);
-    hoja(`<h2 id="hojaTitulo">¿Eliminar ${esc(p.nombre)}?</h2><p>No se puede deshacer. Si solo se acabó por hoy, mejor apágalo.</p><div class="acc"><button class="sec" data-a="cerrar">Volver</button><button class="pri" data-a="borrarSi" data-v="${p.id}">Eliminar</button></div>`);
+    hoja(`<h2 id="hojaTitulo">¿Eliminar ${esc(p.nombre)}?</h2><p>No se puede deshacer. Si solo se acabó por hoy, mejor apágalo.</p><div class="acc"><button class="sec" data-a="cerrar">Volver</button><button class="pri peligro" data-a="borrarSi" data-v="${p.id}">Eliminar</button></div>`);
   },
   borrarSi: (d) => { hacer(async () => { await Datos.borrarPlato(d.v); L.carta = L.carta.filter((x) => x.id !== d.v); cerrar(); redibujar(); }); return true; },
   // croquis
