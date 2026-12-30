@@ -321,15 +321,17 @@ function textoAOpciones(t) {
 // ---------- pantallas sin local abierto ----------
 function entrada() {
   const r = s.registro;
-  return `<div class="entrada"><section class="izq"><h1>Los pedidos de tu local, en tu celular</h1><p>Recibe lo que piden desde el menú digital, acéptalo y toma órdenes en la mesa. Puedes usar varios dispositivos a la vez.</p></section>
-    <section><h2>${r ? "Registrar mi local" : "Entrar"}</h2><form id="${r ? "crear" : "entrar"}">
+  return `<div class="entrada"><section class="izq"><img class="firma" src="../icons/siganomas-claro.svg" alt="Siganomás">
+      <div><h1>${r ? "Tu local recibe pedidos directo" : "Siga nomás, ya llegan tus pedidos"}</h1><p>${r ? "Sin comisión por pedido. El dinero va directo a ti." : "Acéptalos y toma órdenes desde tu celular o tablet."}</p></div>
+      <svg class="puerta" viewBox="70 40 230 280" aria-hidden="true"><path d="M70 320V110a70 70 0 0 1 70-70h90a70 70 0 0 1 70 70v210z" fill="#17301f"/><path d="M70 320V110a70 70 0 0 1 70-70l65 50a34 34 0 0 1 14 28v202z" fill="#ffc629"/><circle cx="190" cy="215" r="11" fill="#0b7a3b"/></svg></section>
+    <section class="der"><div class="cual"><button data-a="alternar" aria-pressed="${!r}" ${r ? "" : "disabled"}>Ya tengo cuenta</button><button data-a="alternar" aria-pressed="${r}" ${r ? "disabled" : ""}>Registrar mi local</button></div>
+      <h2>${r ? "Registra tu local" : "Entra a tu local"}</h2><form id="${r ? "crear" : "entrar"}">
       ${r ? `<label class="campo">Nombre del local<input name="nombre" required maxlength="60" autocomplete="organization"></label><label class="campo">WhatsApp del local<input name="whatsapp" required inputmode="tel" maxlength="25" autocomplete="tel" placeholder="09…"></label>` : ""}
       <label class="campo">Correo<input name="correo" type="email" required autocomplete="username"></label>
       <label class="campo">Clave<input name="clave" type="password" required ${r ? 'minlength="8" autocomplete="new-password"' : 'autocomplete="current-password"'}>${r ? "<small>Al menos 8 caracteres</small>" : ""}</label>
-      <button class="pri">${r ? "Registrar" : "Entrar"}</button></form>
-      <button class="enlaceBtn" data-a="alternar">${r ? "Ya tengo cuenta" : "Registrar un local nuevo"}</button></section></div>`;
+      <button class="pri">${r ? "Registrar" : "Entrar"}</button></form></section></div>`;
 }
-const pantalla = (t, p, extra = "") => `<main class="angosto"><h2 style="font-size:32px;margin:40px 0 8px">${t}</h2><p style="margin-bottom:18px">${p}</p>${extra}</main>`;
+const pantalla = (t, p, extra = "") => `<div class="tope"><img src="../icons/siganomas-claro.svg" alt="Siganomás"></div><main class="angosto"><h2 style="font-size:32px;margin:40px 0 8px">${t}</h2><p style="margin-bottom:18px">${p}</p>${extra}</main>`;
 const otras = {
   cargando: () => pantalla("Abriendo…", ""),
   sinconexion: () => pantalla("Falta conectar el sistema", "La dirección y la clave pública de Supabase van en js/config.js."),
