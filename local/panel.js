@@ -20,7 +20,7 @@ const s = { etapa: "cargando", registro: false, admin: false, miembro: false, li
   filtro: "", paso: "nuevo", cat: "", pieza: "", revisar: false, orden: ordenVacia() };
 let L = null; // el local abierto: datos, carta, croquis y pedidos
 
-const reloj = (t) => new Date(t).toLocaleTimeString("es-EC", { hour: "2-digit", minute: "2-digit", hour12: false });
+const reloj = (t) => new Date(t).toLocaleTimeString("es-EC", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Guayaquil" });
 const mins = (t) => Math.max(0, Math.round(t / MIN));
 const suma = (it) => Math.round(it.reduce((a, x) => a + x.cant * x.precio, 0) * 100) / 100;
 const vistas_ = () => (s.miembro ? Object.keys(VISTAS) : ["carta", "local"]); // el administrador no ve pedidos
@@ -70,6 +70,7 @@ async function recargar() {
     L = n; sinRed = false; ultimaCarga = Date.now();
     if (nuevos.length) {
       nuevos.forEach((p) => { p.recien = true; });
+      if (s.filtro && nuevos.some((p) => p.tipo !== s.filtro)) s.filtro = ""; // un filtro no puede esconder un pedido que acaba de entrar
       timbre();
       avisar(nuevos.length > 1 ? `Entraron ${nuevos.length} pedidos` : nuevos[0].origen === "menu" ? `Menú digital: pedido #${nuevos[0].num} por aceptar` : `Orden #${nuevos[0].num} para cocina`);
     }
@@ -175,8 +176,8 @@ function poner(datos) {
 // ---------- comanda ----------
 const items = (p) => p.items.map((i) => `${i.cant}× ${esc(i.nombre)}`).join(", ");
 function comanda(p) {
-  const [nombre, icono] = TIPOS[p.tipo], espera = mins(Date.now() - p.creado);
-  const falta = p.para ? Math.round((p.para - Date.now()) / MIN) : 0;
+  const [nombre, icono] = TIPOS[p.tipo], espera = mins(Datos.ahora() - p.creado);
+  const falta = p.para ? Math.round((p.para - Datos.ahora()) / MIN) : 0;
   const tiempo = p.estado === "preparando"
     ? (falta < 0 ? `<span class="tarde">${-falta} min tarde</span>` : `<span>Listo en <b>${falta} min</b></span>`)
     : `<span class="${p.estado === "nuevo" && espera >= 5 ? "tarde" : ""}">Hace ${espera} min</span>`;
@@ -230,7 +231,7 @@ const vistas = {
       ${n && !s.revisar ? `<button class="barra" data-a="revisar" data-v="1"><span>Revisar orden (${n})</span><b>${total}</b></button>` : ""}</div>`;
   },
   hoy() {
-    const dia = new Date().toDateString(), hoy = L.pedidos.filter((p) => new Date(p.creado).toDateString() === dia);
+    const dia = Datos.dia(Datos.ahora()), hoy = L.pedidos.filter((p) => Datos.dia(p.creado) === dia);
     const ok = hoy.filter((p) => !["rechazado", "cancelado", "nuevo"].includes(p.estado)), fin = hoy.filter((p) => !ESTADOS[p.estado]).sort((a, b) => b.creado - a.creado);
     return `<div class="ancho"><h2>${money(suma(ok.map((p) => ({ cant: 1, precio: p.total }))))} en ${ok.length} ${ok.length === 1 ? "pedido" : "pedidos"}</h2><p>Pedidos aceptados hoy.</p>
       <div class="cifras">${Object.entries(TIPOS).map(([k, [n]]) => `<div class="t-${k}"><b>${ok.filter((p) => p.tipo === k).length}</b>${n}</div>`).join("")}</div>

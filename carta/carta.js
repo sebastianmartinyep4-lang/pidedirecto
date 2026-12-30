@@ -270,7 +270,7 @@ async function llamar(funcion, datos) {
 const pedidoKey = () => "pedido_" + n.id;
 function recordarPedido(p) { miPedido = p; localStorage.setItem(pedidoKey(), JSON.stringify(p)); }
 function olvidarPedido() { miPedido = null; localStorage.removeItem(pedidoKey()); }
-const hora = (t) => new Date(t).toLocaleTimeString("es-EC", { hour: "2-digit", minute: "2-digit", hour12: false });
+const hora = (t) => new Date(t).toLocaleTimeString("es-EC", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Guayaquil" });
 
 async function cargarCarta() {
   const c = await llamar("ver_carta", { p_slug: slug });
