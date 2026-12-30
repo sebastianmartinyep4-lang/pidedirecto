@@ -14,11 +14,23 @@ const Datos = (() => {
     return Object.assign(new Error(texto), { code: e.code, propio });
   };
   const usar = async (p) => { const { data, error } = await p; if (error) throw falla(error); return data; };
+  // Muchos equipos tienen mal la hora o la zona: los minutos de cada pedido se cuentan con la hora del servidor.
+  let desfase = 0, medido = -Infinity;
+  const ahora = () => Date.now() + desfase;
+  async function medirHora() {
+    if (performance.now() - medido < 10 * 6e4) return;
+    try {
+      const t = Date.parse((await fetch(location.pathname, { method: "HEAD", cache: "no-store" })).headers.get("date"));
+      if (t) { desfase = t - Date.now(); medido = performance.now(); }
+    } catch { /* sin conexión: sigue con lo último que midió */ }
+  }
+  const dia = (t) => Math.floor((t - 5 * 36e5) / 864e5); // día en Ecuador (UTC-5, sin cambio de hora)
   const ms = (t) => (t ? Date.parse(t) : 0);
   const pedido = (p) => ({ ...p, total: Number(p.total), creado: ms(p.creado), para: ms(p.para) });
   const plato = (p) => ({ ...p, precio: p.precio == null ? null : Number(p.precio) });
 
   return {
+    ahora, dia,
     sesion: async () => (await sb.auth.getSession()).data.session,
     alCambiarSesion: (f) => sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") f(); }),
     entrar: (email, password) => usar(sb.auth.signInWithPassword({ email, password })),
@@ -32,7 +44,8 @@ const Datos = (() => {
     cambiarEstado: (id, estado) => usar(sb.rpc("cambiar_estado_negocio", { p_negocio: id, p_estado: estado })),
 
     async cargar(id, conPedidos) {
-      const hoy = new Date().setHours(0, 0, 0, 0), desde = new Date(Math.min(hoy, Date.now() - 12 * 36e5)).toISOString();
+      await medirHora();
+      const hoy = dia(ahora()) * 864e5 + 5 * 36e5, desde = new Date(Math.min(hoy, ahora() - 12 * 36e5)).toISOString();
       const [negocio, carta, pedidos] = await Promise.all([
         usar(sb.from("negocios").select("*").eq("id", id).single()),
         usar(sb.from("platos").select("*").eq("negocio_id", id).order("orden").order("creado")),
