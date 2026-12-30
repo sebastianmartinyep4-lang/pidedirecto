@@ -119,11 +119,23 @@ main{padding:20px clamp(16px,2.5vw,32px) 48px;max-width:1500px;margin:auto}
 .marca.t-retiro{color:#15181a}
 .enlace{overflow-wrap:anywhere;font-weight:700}
 
-/* entrada */
-.entrada{min-height:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-.entrada section{padding:clamp(28px,6vw,80px) clamp(16px,5vw,72px);display:flex;flex-direction:column;justify-content:center;gap:16px}
-.entrada .izq{background:var(--negro);color:#fff}.entrada h1{font-size:clamp(34px,5vw,52px)}.entrada h2{font-size:28px}
-.entrada .izq p{color:#cfd3d5;max-width:42ch}
+/* entrada y registro, con la marca Siganomás */
+.entrada,.tope,.tope+main{--marca:#0b7a3b;--sol:#ffc629;--bg:light-dark(#eff3ec,#0f1812);--hoja:light-dark(#fff,#1b2820);--ink:light-dark(#17301f,#eef5ef);--gris:light-dark(#52655a,#a9bbb0);--raya:light-dark(#d5ded3,#34463b);--cond:"Baloo 2","Trebuchet MS",sans-serif;background:var(--bg);color:var(--ink);font-family:Figtree,system-ui,sans-serif}
+.entrada{min-height:100vh;min-height:100dvh;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.entrada section{padding:clamp(28px,5vw,72px);display:flex;flex-direction:column;justify-content:center;gap:16px}
+.entrada .izq{background:var(--marca);color:#fff;position:relative;overflow:clip;justify-content:flex-start;gap:clamp(28px,7vh,72px)}
+.entrada .izq>*{position:relative;z-index:1}
+.entrada .firma{width:clamp(170px,18vw,230px);align-self:flex-start}
+.entrada h1{font-size:clamp(34px,4.4vw,56px);line-height:1.02}.entrada h2{font-size:34px}
+.entrada .izq p{max-width:36ch;margin-top:14px;font-size:18px}
+.entrada .izq .puerta{position:absolute;z-index:0;right:clamp(20px,5vw,72px);bottom:0;height:min(46vh,380px)}
+.entrada .der>*{width:100%;max-width:440px;margin-inline:auto}
+.cual{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:16px;background:var(--raya)}
+.cual button{background:none;padding:0 6px}.cual [aria-pressed=true]{background:var(--hoja)}
+.entrada .campo input,.tope+main .campo input{height:52px;border-radius:12px;border-color:light-dark(#7b8c81,#7d9185)}
+.entrada button,.tope+main button{border-radius:12px;min-height:46px}.entrada form .pri,.tope+main form .pri{min-height:54px;font-size:18px}
+.tope{background:var(--marca);padding:18px 16px;display:grid;place-items:center}.tope img{height:36px}
+.tope+main{max-width:none;min-height:calc(100vh - 72px)}.tope+main>*{max-width:440px;margin-inline:auto!important}
 label.campo{display:block;font-weight:600}
 .campo input,.campo select{display:block;width:100%;height:48px;margin-top:6px;border:1.5px solid light-dark(#7c8589,#7f898e);border-radius:6px;background:var(--hoja);padding:0 12px;font-weight:400}
 fieldset{border:0;margin:0;padding:0}legend{font-weight:600;padding:0 0 4px}
@@ -143,7 +155,8 @@ dialog::backdrop{background:#000a}dialog h2{font-size:26px;margin-bottom:4px}
  .pasos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-bottom:14px}
  .pasos button{background:var(--hoja);padding:0 4px}.pasos [aria-pressed=true]{background:var(--ink);color:var(--bg)}
  .col{display:none}.col.ver{display:block}.col>h2{display:none}
- .entrada{grid-template-columns:minmax(0,1fr);align-content:start}
+ .entrada{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}.entrada section{padding:28px 20px 36px;justify-content:flex-start}.entrada .der{order:0}
+ .entrada .izq{padding:20px 20px 24px;gap:22px}.entrada .izq div{padding-right:112px}.entrada h1{font-size:clamp(26px,8vw,40px)}.entrada .izq p{font-size:16px;margin-top:10px}.entrada .izq .puerta{height:120px;right:18px}.entrada h2{font-size:28px}
 }
 @media(max-width:600px){
  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
