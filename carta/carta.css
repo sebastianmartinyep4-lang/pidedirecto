@@ -179,3 +179,4 @@ button { font: inherit; cursor: pointer; }
 #respuesta small { color: var(--muted); }
 #respuesta h2 { margin: 2px 0 4px; font-size: 21px; }
 #respuesta p { margin: 0; }
+#respuesta .enviar { width: 100%; background: var(--ink); }
