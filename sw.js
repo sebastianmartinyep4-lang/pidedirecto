@@ -1,9 +1,10 @@
 // Service worker: permite instalar el panel como app y abrirlo sin conexión.
 // Sube la versión cada vez que cambies archivos para que el celular tome lo nuevo.
-const VERSION = "panel-v7";
+const VERSION = "panel-v8";
 const ARCHIVOS = [
   "./", "./index.html", "./css/panel.css", "./js/data.js", "./js/app.js", "./manifest.webmanifest",
   "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png",
+  "./icons/siganomas-claro.svg", "./icons/siganomas-color.svg", "./icons/siganomas-icono.svg",
   "./carta/", "./carta/index.html", "./carta/carta.css", "./carta/carta.js",
   "./js/config.js", "./js/avisos.js", "./js/vendor/supabase.js", "./local/", "./local/index.html", "./local/panel.css", "./local/datos.js", "./local/panel.js", "./local/manifest.webmanifest",
 ];

@@ -17,6 +17,13 @@ let carrito = JSON.parse(sessionStorage.getItem(carritoKey) || "{}"); // { clave
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = (x) => "$" + Number(x || 0).toFixed(2);
+const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICONO_MESA = svg('<path d="M3 9h18M6 9l-1 11M18 9l1 11M4 5h16l1 4H3z"/>');
+// texto blanco u oscuro según el color que eligió el negocio
+function sobreColor(hex) {
+  const [r, g, b] = (/^#[\da-f]{6}$/i.test(hex) ? hex : "#0b7a3b").match(/[\da-f]{2}/gi).map((x) => { const v = parseInt(x, 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.3 ? "#17181b" : "#fff";
+}
 const soloDigitos = (t) => String(t || "").replace(/\D/g, "");
 
 function guardarDb() { localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -52,7 +59,9 @@ function render() {
   if (!n) return slug && CONEXION.url ? renderAviso("Esta carta no está disponible", "Revisa el enlace o pregunta en el local.") : renderSinNegocio();
   document.title = `${n.nombre} · Carta digital`;
   document.documentElement.style.setProperty("--c", n.color);
+  document.documentElement.style.setProperty("--sobre", sobreColor(n.color));
   document.querySelector('meta[name="theme-color"]').content = n.color;
+  const corrido = $("#chips")?.scrollLeft || 0;
 
   const cats = [...new Set(n.menu.map((i) => i.categoria))];
   const promos = n.promos.filter((p) => p.activa);
@@ -62,24 +71,22 @@ function render() {
     <header class="hero">
       <div class="hero-in">
         <div class="logo">${esc(n.nombre.slice(0, 1))}</div>
-        <div>
+        <div class="grow">
           <h1>${esc(n.nombre)}</h1>
-          <p>${esc(n.categoria)}</p>
+          <p>${esc([n.categoria, n.direccion].filter(Boolean).join(" · "))}</p>
         </div>
       </div>
-      <span class="sello">Pide directo · sin apps</span>
+      ${mesa && recibe() ? `<p class="sello">${ICONO_MESA}<span>Estás en la <b>mesa ${esc(mesa)}</b>. Pide y te lo llevamos.</span></p>` : ""}
     </header>
 
     ${n.enLinea ? `<div id="seguimiento">${seguimientoHTML()}</div>` : ""}
-
-    ${mesa && recibe() ? `<div class="puntos">🍽️ Estás pidiendo desde la <b>mesa ${esc(mesa)}</b>.</div>` : ""}
 
     ${!recibe() ? `<div class="aviso">Por ahora este local no está recibiendo pedidos por aquí. Puedes ver la carta igual.</div>` : ""}
 
     ${promos.length ? `<section class="promos">${promos.map((p) => `
       <div class="promo"><span class="promo-tag">Solo pidiendo aquí</span><b>${esc(p.titulo)}</b><small>${esc(p.detalle)}</small></div>`).join("")}</section>` : ""}
 
-    ${pt.activo ? `<div class="puntos">⭐ Cada pedido suma 1 punto. Con <b>${esc(pt.meta)}</b> pedidos ganas <b>${esc(pt.premio || "un premio")}</b>.</div>` : ""}
+    ${pt.activo ? `<div class="puntos">Cada pedido suma 1 punto. Con <b>${esc(pt.meta)}</b> pedidos ganas <b>${esc(pt.premio || "un premio")}</b>.</div>` : ""}
 
     ${cats.length > 1 ? `<nav class="chips" id="chips">${cats.map((c, i) => `<a href="#cat-${i}" class="chip" data-action="irCat" data-i="${i}">${esc(c)}</a>`).join("")}</nav>` : ""}
 
@@ -91,31 +98,46 @@ function render() {
         </section>`).join("") : `<p class="vacio">Este local todavía no publica su carta.</p>`}
     </main>
 
-    <footer class="pie">Carta digital por <b>${esc(db.config.marca)}</b></footer>
+    <footer class="pie">Carta digital por <img src="../icons/siganomas-color.svg" alt="Siganomás"></footer>
 
     ${unidades() && recibe() ? `
       <button class="barra" data-action="abrirPedido">
         <span class="barra-n">${unidades()}</span><span>Ver mi pedido</span><b>${money(total())}</b>
       </button>` : ""}
   `;
+  if ($("#chips")) $("#chips").scrollLeft = corrido;
+  marcarCat(false);
 }
+
+// resalta la sección que se está viendo
+let catActual = -1;
+function marcarCat(mover = true) {
+  const secs = [...document.querySelectorAll(".cat")], chips = document.querySelectorAll(".chip");
+  if (!chips.length || !innerHeight) return;
+  const alFinal = innerHeight + scrollY >= document.documentElement.scrollHeight - 4 && scrollY > 0;
+  const i = alFinal ? secs.length - 1 : Math.max(0, secs.findLastIndex((x) => x.getBoundingClientRect().top < 110));
+  chips.forEach((c, j) => c.toggleAttribute("aria-current", i === j));
+  if (mover && i !== catActual) $("#chips").scrollTo({ left: chips[i].offsetLeft - 16, behavior: "smooth" });
+  catActual = i;
+}
+addEventListener("scroll", () => marcarCat(), { passive: true });
+addEventListener("resize", () => marcarCat(false));
 
 function productoHTML(it) {
   const cant = lineas().filter((l) => l.it === it).reduce((a, l) => a + l.cant, 0);
   const elige = opcionesDe(it).length > 0;
   const precios = opcionesDe(it).reduce((ps, o) => [...new Set(o.valores.flatMap((v) => (v.precio == null ? ps : [v.precio])))], [it.precio]);
   const sinPrecio = precios.some((p) => p == null);
-  const foto = it.foto
-    ? `<img src="${esc(it.foto)}" alt="${esc(it.nombre)}" loading="lazy">`
-    : `<span class="foto-vacia">${esc(it.nombre.slice(0, 1))}</span>`;
+  // el primer plato con foto de la carta va en grande
+  const portada = it.foto && n.menu.find((x) => x.foto && x.disponible) === it;
   let control;
   if (!it.disponible) control = `<span class="agotado">Agotado</span>`;
   else if (!recibe() || sinPrecio) control = "";
   else if (elige) control = `<button class="mas" data-action="elegir" data-id="${it.id}" aria-label="Elegir ${esc(it.nombre)}">${cant || "+"}</button>`;
   else if (!cant) control = `<button class="mas" data-action="sumar" data-id="${it.id}" aria-label="Agregar ${esc(it.nombre)}">+</button>`;
   else control = `<div class="cant"><button data-action="restar" data-id="${it.id}" aria-label="Quitar uno">−</button><b>${cant}</b><button data-action="sumar" data-id="${it.id}" aria-label="Agregar uno">+</button></div>`;
-  return `<article class="prod ${it.disponible ? "" : "off"}">
-    <div class="foto">${foto}</div>
+  return `<article class="prod ${it.disponible ? "" : "off"} ${portada ? "portada" : ""}">
+    ${it.foto ? `<div class="foto"><img src="${esc(it.foto)}" alt="${esc(it.nombre)}" ${portada ? "" : 'loading="lazy"'}></div>` : ""}
     <div class="prod-info">
       <h3>${esc(it.nombre)}</h3>
       ${it.descripcion ? `<p>${esc(it.descripcion)}</p>` : ""}
@@ -135,7 +157,7 @@ function renderSinNegocio() {
 }
 
 // ---------- hoja del pedido ----------
-const NOMBRES_FORMA = { local: "🍽️ Comer aquí", retiro: "🏪 Retiro en el local", delivery: "🛵 Delivery" };
+const NOMBRES_FORMA = { local: "Comer aquí", retiro: "Para llevar", delivery: "A domicilio" };
 const formas = () => (mesa ? ["local"] : n.enLinea ? ["local", "retiro", "delivery"].filter((f) => n.formas.includes(f)) : ["retiro", "delivery"]);
 function abrirPedido() {
   const perfil = JSON.parse(localStorage.getItem(PERFIL) || "{}");
@@ -146,7 +168,7 @@ function abrirPedido() {
       <label>Tu nombre<input name="nombre" required maxlength="80" autocomplete="name" value="${esc(perfil.nombre)}"></label>
       <label>Tu WhatsApp<input name="telefono" required maxlength="25" inputmode="tel" autocomplete="tel" placeholder="09…" value="${esc(perfil.telefono)}"></label>
       <div id="miPuntos" class="mis-puntos"></div>
-      ${mesa ? `<input type="hidden" name="tipo" value="local"><p class="mis-puntos">🍽️ Para la mesa ${esc(mesa)}</p>` : `<div class="tipo">
+      ${mesa ? `<input type="hidden" name="tipo" value="local"><p class="mis-puntos">Para la <b>mesa ${esc(mesa)}</b></p>` : `<div class="tipo">
         ${formas().map((f, i) => `<label><input type="radio" name="tipo" value="${f}" ${i ? "" : "checked"}> ${NOMBRES_FORMA[f]}</label>`).join("\n        ")}
       </div>`}
       ${n.enLinea && !mesa ? `<label id="llegadaWrap" class="${formas()[0] === "local" ? "" : "hidden"}">¿A qué hora llegas? (opcional)<input name="llegada" maxlength="60" placeholder="Llego a las 19:30"></label>` : ""}
@@ -177,8 +199,8 @@ function actualizarPuntos() {
   if (soloDigitos(tel).length < 9) { box.innerHTML = ""; return; }
   const prog = c % meta;
   box.innerHTML = prog === meta - 1
-    ? `⭐ ¡Con este pedido completas ${meta} y ganas <b>${esc(n.puntos.premio)}</b>!`
-    : `⭐ Llevas <b>${prog}</b> de ${meta} pedidos. Con este sumas ${prog + 1}.`;
+    ? `¡Con este pedido completas ${meta} y ganas <b>${esc(n.puntos.premio)}</b>!`
+    : `Llevas <b>${prog}</b> de ${meta} pedidos. Con este sumas ${prog + 1}.`;
 }
 function cerrarPedido() {
   $("#sheet").classList.add("hidden");
@@ -366,15 +388,18 @@ const estadoEnPalabras = (p) => ({
     rechazado: ["El local rechazó tu pedido", p.motivo ? `Motivo: ${p.motivo}.` : "Escríbele al local si quieres saber por qué."],
     cancelado: ["El local canceló tu pedido", p.motivo ? `Motivo: ${p.motivo}.` : "Escríbele al local si quieres saber por qué."],
   }[p.estado]);
+const CAMPANA = svg('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>');
 const avisosHTML = () => {
   const activos = misPedidos.filter((p) => !FIN.includes(p.estado));
   if (!claveAvisos || !activos.length || Avisos.permiso() === "denied") return "";
-  return activos.every((p) => conAviso.has(p.id)) ? `<p class="avisame">🔔 Te avisaremos con una notificación en este celular.</p>`
-    : `<button class="avisame" data-action="avisame">🔔 Avisarme con una notificación</button>`;
+  return activos.every((p) => conAviso.has(p.id)) ? `<p class="avisame">${CAMPANA}Te avisaremos con una notificación en este celular.</p>`
+    : `<button class="avisame" data-action="avisame">${CAMPANA}Avisarme con una notificación</button>`;
 };
 const seguimientoHTML = () => avisosHTML() + misPedidos.map((p) => {
   const [titulo, texto] = estadoEnPalabras(p);
+  const paso = { nuevo: 1, preparando: 2, listo: 3, entregado: 3 }[p.estado];
   return `<section class="seguimiento ${p.estado}" role="status"><small>Pedido #${p.num} · ${money(p.total)}</small><b>${titulo}</b><span>${esc(texto)}</span>
+    ${paso ? `<ol class="avance">${["Enviado", "Aceptado", "Listo"].map((t, i) => `<li class="${i < paso ? "ya" : ""}">${t}</li>`).join("")}</ol>` : ""}
     <div>${n.whatsapp ? `<a href="https://wa.me/${internacional(n.whatsapp)}?text=${encodeURIComponent(`Hola, escribo por mi pedido #${p.num}`)}" target="_blank" rel="noopener">Escribir al local</a>` : ""}${FIN.includes(p.estado) ? `<button class="link-btn" data-action="otroPedido" data-id="${p.id}">Cerrar</button>` : ""}</div></section>`;
 }).join("");
 // 0991234567 (Ecuador) -> 593991234567
