@@ -168,3 +168,7 @@ dialog form{display:grid;gap:14px}dialog .acc{margin-top:4px}
 .croquis button:disabled{cursor:default}
 button[aria-busy=true]{opacity:.6}
 .estado-pendiente{background:var(--retiro);color:#15181a}.estado-activo{background:#12733a}.estado-pausado{background:#5a6368}
+
+/* notificaciones */
+@media(max-width:759px){.filtros [data-a="avisos"]{grid-column:1/-1;margin:0}}
+.estado-rechazado{background:#8a1c14}
