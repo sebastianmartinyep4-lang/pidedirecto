@@ -71,6 +71,9 @@ const Datos = (() => {
     borrarPlato: (id) => usar(sb.from("platos").delete().eq("id", id)),
     tomarOrden: async (id, negocio, datos, total) => pedido(await usar(sb.rpc("tomar_orden", { p_id: id, p_negocio: negocio, p_datos: datos, p_total: total }))),
     mover: async (p, a, minutos, motivo) => pedido(await usar(sb.rpc("mover_pedido", { p_id: p.id, p_de: p.estado, p_a: a, p_minutos: minutos ?? null, p_motivo: motivo ?? "" }))),
+    claveAvisos: () => usar(sb.rpc("clave_avisos")),
+    avisarLocal: (negocio, s) => usar(sb.rpc("avisar_local", { p_negocio: negocio, p_suscripcion: s })),
+    noAvisar: (endpoint) => usar(sb.rpc("no_avisar_local", { p_endpoint: endpoint })),
     liberarMesa: (negocio, mesa) => usar(sb.rpc("liberar_mesa", { p_negocio: negocio, p_mesa: mesa })),
   };
 })();

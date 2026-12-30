@@ -254,6 +254,8 @@ function abrirOpciones(id) {
 // ---------- pedidos en línea ----------
 let mesa = "";   // viene en el enlace del QR: ?n=local&mesa=4
 let misPedidos = []; // pedidos enviados desde este celular, el más nuevo primero
+let claveAvisos = null; // sin clave, el servicio de notificaciones no está activo y no se ofrece
+const conAviso = new Set(); // pedidos que ya avisan a este celular
 const FIN = ["entregado", "rechazado", "cancelado"];
 async function llamar(funcion, datos) {
   let r, cuerpo;
@@ -295,7 +297,26 @@ async function conectar() {
   misPedidos = JSON.parse(localStorage.getItem(pedidosKey()) || "[]").filter((p) => Date.now() - Date.parse(p.creado) < 6 * 36e5);
   render();
   seguir();
+  if (Avisos.puede && Avisos.permiso() !== "denied") {
+    claveAvisos = await llamar("clave_avisos", {}).catch(() => null);
+    avisarPedidos();
+  }
 }
+// Con el permiso ya dado, cada pedido nuevo avisa solo.
+async function avisarPedidos() {
+  if (claveAvisos && Avisos.permiso() === "granted") {
+    const faltan = misPedidos.filter((p) => !FIN.includes(p.estado) && !conAviso.has(p.id));
+    if (faltan.length) {
+      try {
+        const s = await Avisos.suscripcion(claveAvisos);
+        for (const p of faltan) { await llamar("avisar_cliente", { p_pedido: p.id, p_suscripcion: s }); conAviso.add(p.id); }
+      } catch (e) { console.warn("Sin notificaciones:", e); pintarSeguimiento(); return false; }
+    }
+  }
+  pintarSeguimiento();
+  return true;
+}
+const pintarSeguimiento = () => { if ($("#seguimiento")) $("#seguimiento").innerHTML = seguimientoHTML(); };
 function renderAviso(titulo, texto, extra = "") {
   document.title = "Carta digital";
   $("#app").innerHTML = `<main class="menu listo" style="padding-top:80px"><h2>${titulo}</h2><p>${esc(texto)}</p>${extra}</main>`;
@@ -327,7 +348,7 @@ async function enviarEnLinea(f, d, ls) {
       toast("Tu pedido ya había llegado sin los últimos cambios");
     }
     idPedido = null; carrito = {}; guardarCarrito(); recordarPedido(p);
-    cerrarPedido(); render(); scrollTo({ top: 0 }); seguir();
+    cerrarPedido(); render(); scrollTo({ top: 0 }); seguir(); avisarPedidos();
   } catch (e) {
     boton.disabled = false; boton.innerHTML = antes;
     toast(e.message);
@@ -345,7 +366,13 @@ const estadoEnPalabras = (p) => ({
     rechazado: ["El local rechazó tu pedido", p.motivo ? `Motivo: ${p.motivo}.` : "Escríbele al local si quieres saber por qué."],
     cancelado: ["El local canceló tu pedido", p.motivo ? `Motivo: ${p.motivo}.` : "Escríbele al local si quieres saber por qué."],
   }[p.estado]);
-const seguimientoHTML = () => misPedidos.map((p) => {
+const avisosHTML = () => {
+  const activos = misPedidos.filter((p) => !FIN.includes(p.estado));
+  if (!claveAvisos || !activos.length || Avisos.permiso() === "denied") return "";
+  return activos.every((p) => conAviso.has(p.id)) ? `<p class="avisame">🔔 Te avisaremos con una notificación en este celular.</p>`
+    : `<button class="avisame" data-action="avisame">🔔 Avisarme con una notificación</button>`;
+};
+const seguimientoHTML = () => avisosHTML() + misPedidos.map((p) => {
   const [titulo, texto] = estadoEnPalabras(p);
   return `<section class="seguimiento ${p.estado}" role="status"><small>Pedido #${p.num} · ${money(p.total)}</small><b>${titulo}</b><span>${esc(texto)}</span>
     <div>${n.whatsapp ? `<a href="https://wa.me/${internacional(n.whatsapp)}?text=${encodeURIComponent(`Hola, escribo por mi pedido #${p.num}`)}" target="_blank" rel="noopener">Escribir al local</a>` : ""}${FIN.includes(p.estado) ? `<button class="link-btn" data-action="otroPedido" data-id="${p.id}">Cerrar</button>` : ""}</div></section>`;
@@ -385,7 +412,7 @@ async function seguir() {
       } catch (e) { /* reintenta en la próxima vuelta */ }
     }));
     preguntando = false;
-    if ($("#seguimiento")) $("#seguimiento").innerHTML = seguimientoHTML();
+    pintarSeguimiento();
   }
   clearTimeout(espera); espera = setTimeout(seguir, misPedidos.some((p) => p.estado === "nuevo") ? 4000 : 8000);
 }
@@ -409,6 +436,10 @@ document.addEventListener("click", (e) => {
     }
   } else if (a === "elegir") abrirOpciones(el.dataset.id);
   else if (a === "otroPedido") { olvidarPedido(el.dataset.id); render(); }
+  else if (a === "avisame") Avisos.pedir().then(async (si) => {
+    if (!si) { pintarSeguimiento(); toast("Sin permiso no hay notificaciones. Verás la respuesta aquí."); }
+    else if (!(await avisarPedidos())) toast("No se pudieron activar. Verás la respuesta aquí.");
+  });
   else if (a === "reintentar") conectar();
   else if (a === "abrirPedido") abrirPedido();
   else if (a === "cerrar") cerrarPedido();

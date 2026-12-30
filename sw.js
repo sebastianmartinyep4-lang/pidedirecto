@@ -1,11 +1,11 @@
 // Service worker: permite instalar el panel como app y abrirlo sin conexión.
 // Sube la versión cada vez que cambies archivos para que el celular tome lo nuevo.
-const VERSION = "panel-v6";
+const VERSION = "panel-v7";
 const ARCHIVOS = [
   "./", "./index.html", "./css/panel.css", "./js/data.js", "./js/app.js", "./manifest.webmanifest",
   "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png",
   "./carta/", "./carta/index.html", "./carta/carta.css", "./carta/carta.js",
-  "./js/config.js", "./js/vendor/supabase.js", "./local/", "./local/index.html", "./local/panel.css", "./local/datos.js", "./local/panel.js", "./local/manifest.webmanifest",
+  "./js/config.js", "./js/avisos.js", "./js/vendor/supabase.js", "./local/", "./local/index.html", "./local/panel.css", "./local/datos.js", "./local/panel.js", "./local/manifest.webmanifest",
 ];
 
 self.addEventListener("install", (e) => {
@@ -22,4 +22,20 @@ self.addEventListener("fetch", (e) => {
       .then((r) => { const copia = r.clone(); caches.open(VERSION).then((c) => c.put(e.request, copia)); return r; })
       .catch(() => caches.match(e.request, { ignoreSearch: true }))
   );
+});
+// Notificaciones: llegan aunque la página esté cerrada.
+self.addEventListener("push", (e) => {
+  const a = e.data?.json() ?? {};
+  e.waitUntil(self.registration.showNotification(a.titulo || "Tu pedido", {
+    body: a.texto || "", tag: a.tag, renotify: !!a.tag, icon: "./icons/icon-192.png", vibrate: [200, 100, 200], data: { url: a.url || "./" },
+  }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data.url, self.registration.scope);
+  e.waitUntil((async () => {
+    const abiertas = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const ya = abiertas.find((c) => { const u = new URL(c.url); return u.pathname === url.pathname && u.searchParams.get("n") === url.searchParams.get("n"); });
+    return ya ? ya.focus() : self.clients.openWindow(url.href);
+  })());
 });

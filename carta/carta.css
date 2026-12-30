@@ -180,3 +180,6 @@ button { font: inherit; cursor: pointer; }
 #respuesta h2 { margin: 2px 0 4px; font-size: 21px; }
 #respuesta p { margin: 0; }
 #respuesta .enviar { width: 100%; background: var(--ink); }
+.avisame { margin: 16px 16px 0; padding: 14px 16px; border-radius: 14px; font: inherit; font-weight: 600; text-align: left; }
+button.avisame { display: block; width: calc(100% - 32px); border: 0; background: var(--ink); color: #fff; text-align: center; }
+p.avisame { background: #eefaf2; }

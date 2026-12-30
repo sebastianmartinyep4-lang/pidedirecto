@@ -12,7 +12,7 @@ const TIPOS = {
 };
 const ESTADOS = { nuevo: "Por aceptar", preparando: "Preparando", listo: "Listos" };
 const VISTAS = { pedidos: "Pedidos", tomar: "Tomar orden", hoy: "Hoy", carta: "Carta", local: "Mi local" };
-const ESTADO_LOCAL = { pendiente: "En revisión", activo: "Activo", pausado: "Pausado" };
+const ESTADO_LOCAL = { pendiente: "En revisión", activo: "Activo", pausado: "Pausado", rechazado: "Rechazado" };
 
 const guardado = (k, v) => { try { if (v !== undefined) localStorage.setItem(k, v); return localStorage.getItem(k); } catch { return null; } };
 const ordenVacia = (tipo = "local") => ({ id: crypto.randomUUID(), tipo, mesa: "", cliente: "", telefono: "", direccion: "", nota: "", items: [] });
@@ -110,6 +110,34 @@ function guardarCroquis() {
   }, 700);
 }
 
+// ---------- notificaciones ----------
+// Avisan de un pedido nuevo aunque el panel no esté a la vista. Son por dispositivo: cada uno las activa o no.
+let avisos = { clave: null, activos: false };
+async function activarAvisos() {
+  const s_ = await Avisos.suscripcion(avisos.clave);
+  await Datos.avisarLocal(s.miembro && L ? L.id : null, s_);
+  avisos.activos = true; guardado("panel_avisos", "si");
+}
+async function prepararAvisos() {
+  if (!(s.miembro || s.admin) || !Avisos.puede) return;
+  avisos = { clave: await Datos.claveAvisos().catch(() => null), activos: false };
+  if (avisos.clave && Avisos.permiso() === "granted" && guardado("panel_avisos") === "si") await activarAvisos().catch((e) => console.warn("Sin notificaciones:", e));
+  if (s.etapa === "admin") pintar(); else if (L) refrescar();
+}
+async function quitarAvisos() {
+  const e = await Avisos.actual().catch(() => null);
+  if (e) await Datos.noAvisar(e);
+  avisos.activos = false;
+}
+const ofrecerAvisos = () => avisos.clave && !avisos.activos && Avisos.permiso() !== "denied" && guardado("panel_avisos") !== "no";
+const bloqueAvisos = () => {
+  const nota = Avisos.faltaInstalar() ? "En iPhone o iPad: toca Compartir, luego Agregar a inicio, y abre el panel desde ese ícono."
+    : !avisos.clave ? "Este navegador no las permite. Prueba con Chrome."
+    : Avisos.permiso() === "denied" ? "Están bloqueadas. Permítelas en los ajustes de este sitio en el navegador."
+    : `Te llega un aviso cuando ${[s.miembro && "entra un pedido", s.admin && "se registra un negocio"].filter(Boolean).join(" o ")}, aunque el panel no esté a la vista.`;
+  return `<div class="bloque"><h3>Notificaciones</h3><label class="fila"><div>Avisarme en este dispositivo<small>${nota}</small></div><input type="checkbox" class="sw" data-a="avisos" ${avisos.activos ? "checked" : ""} ${avisos.clave && Avisos.permiso() !== "denied" ? "" : "disabled"}></label></div>`;
+};
+
 // ---------- entrar y salir ----------
 async function abrirLocal(id, miembro) {
   dejarDeEscuchar?.(); enVivo = false; croquisSucio = false;
@@ -118,6 +146,7 @@ async function abrirLocal(id, miembro) {
   Object.assign(s, { etapa: "local", filtro: "", cat: "", pieza: "", revisar: false, orden: ordenVacia() });
   if (!vistas_().includes(s.vista)) s.vista = vistas_()[0];
   if (miembro && L.estado === "pendiente") s.vista = "carta";
+  prepararAvisos();
   dejarDeEscuchar = Datos.escuchar(id, recargarPronto, (ok) => { if (ok && !enVivo) recargarPronto(); enVivo = ok; });
   pintar();
 }
@@ -131,7 +160,7 @@ async function iniciar() {
     const mio = await Datos.miNegocio();
     if (mio) return await abrirLocal(mio, true);
     cerrarLocal();
-    if (s.admin) { s.lista = await Datos.negocios(); s.etapa = "admin"; }
+    if (s.admin) { s.lista = await Datos.negocios(); s.etapa = "admin"; prepararAvisos(); }
     else { s.etapa = "registro"; s.datos = ses.user.user_metadata || {}; }
     pintar();
   } catch (e) { console.error(e); s.etapa = "error"; pintar(); }
@@ -204,7 +233,8 @@ const vistas = {
     const ver = activos.filter((p) => !s.filtro || p.tipo === s.filtro);
     const f = (k, n, i = "") => `<button class="f" data-a="filtro" data-v="${k}" aria-pressed="${s.filtro === k}">${i}<span>${n} (${k ? activos.filter((p) => p.tipo === k).length : activos.length})</span></button>`;
     return `<div class="filtros">${f("", "Todos")}${Object.entries(TIPOS).map(([k, [n, i]]) => f(k, n, i)).join("")}
-        ${suena() ? "" : `<button class="sec fin" data-a="sonido">Activar el sonido</button>`}</div>
+        ${suena() ? "" : `<button class="sec fin" data-a="sonido">Activar el sonido</button>`}
+        ${ofrecerAvisos() ? `<button class="sec ${suena() ? "fin" : ""}" data-a="avisos">Activar notificaciones</button>` : ""}</div>
       <div class="pasos">${Object.entries(ESTADOS).map(([k, n]) => `<button data-a="paso" data-v="${k}" aria-pressed="${s.paso === k}">${n} (${ver.filter((p) => p.estado === k).length})</button>`).join("")}</div>
       <div class="tablero">${Object.entries(ESTADOS).map(([k, n]) => {
         const l = ver.filter((p) => p.estado === k).sort((a, b) => a.creado - b.creado);
@@ -249,8 +279,9 @@ const vistas = {
     const campo = (k, t, max, extra = "") => `<label class="campo">${t}<input name="${k}" value="${esc(L[k])}" maxlength="${max}" autocomplete="off" ${extra}></label>`;
     return `<div class="ancho"><h2>Mi local</h2><p></p>
       <div class="bloque"><h3>Cómo recibes pedidos del menú digital</h3>${Object.entries(TIPOS).map(([k, [n]]) => `<label class="fila"><div>${n}<small>${{ local: "El cliente pide desde su mesa o avisa a qué hora llega", retiro: "Pasa a retirar al local", delivery: "Escribe su dirección de entrega" }[k]}</small></div><input type="checkbox" class="sw" data-a="forma" data-v="${k}" ${L.formas.includes(k) ? "checked" : ""}></label>`).join("")}</div>
+      ${s.miembro ? bloqueAvisos() : ""}
       ${editor()}
-      <div class="bloque"><h3>Enlace de tu carta</h3>${L.estado === "pendiente" ? `<p style="padding-bottom:14px">Funcionará cuando tu local esté activado.</p>` : ""}<div class="fila"><div><a class="enlace" style="color:inherit" href="${esc(enlaceCarta())}" target="_blank" rel="noopener">${esc(enlaceCarta())}</a></div><button class="sec" data-a="copiar">Copiar</button></div>
+      <div class="bloque"><h3>Enlace de tu carta</h3>${["pendiente", "rechazado"].includes(L.estado) ? `<p style="padding-bottom:14px">Funcionará cuando tu local esté activado.</p>` : ""}<div class="fila"><div><a class="enlace" style="color:inherit" href="${esc(enlaceCarta())}" target="_blank" rel="noopener">${esc(enlaceCarta())}</a></div><button class="sec" data-a="copiar">Copiar</button></div>
         <div class="fila"><div>Enlace por mesa<small>Agrega <b>&amp;mesa=4</b> al final y el pedido llega con esa mesa. Es lo que llevará cada QR.</small></div></div></div>
       <div class="bloque"><h3>Datos del local</h3><form id="datosLocal" style="display:grid;gap:14px;padding-bottom:16px">
         ${campo("nombre", "Nombre", 60, "required")}${campo("categoria", "Tipo de comida", 60, 'placeholder="Sushi y ramen"')}${campo("whatsapp", "WhatsApp", 25, 'inputmode="tel" required')}${campo("direccion", "Dirección", 200)}
@@ -308,13 +339,15 @@ const otras = {
   registro: () => pantalla("Registra tu local", "Es lo último para terminar tu cuenta.", `<form id="registrar"><label class="campo">Nombre del local<input name="nombre" required maxlength="60" value="${esc(s.datos.nombre)}"></label><label class="campo">WhatsApp del local<input name="whatsapp" required inputmode="tel" maxlength="25" value="${esc(s.datos.whatsapp)}"></label><button class="pri">Registrar</button></form><p style="margin-top:18px"><button class="sec" data-a="salir">Cerrar sesión</button></p>`),
   admin: () => `<main><div class="ancho"><h2>Locales</h2><p>Activa un local cuando esté listo para recibir pedidos. Puedes preparar su carta y su croquis; sus pedidos solo los ve el local.</p>
     <div class="bloque">${s.lista.map((n) => `<div class="fila" style="flex-wrap:wrap"><div style="flex:1 1 200px">${esc(n.nombre)} <span class="marca estado-${n.estado}">${ESTADO_LOCAL[n.estado]}</span><small>${esc(n.whatsapp)} · registrado el ${new Date(n.creado).toLocaleDateString("es-EC")}</small></div>
-      <button class="sec" data-a="preparar" data-v="${n.id}">Preparar</button><button class="${n.estado === "activo" ? "sec" : "pri"}" data-a="estadoLocal" data-v="${n.id}" data-n="${n.estado === "activo" ? "pausado" : "activo"}">${n.estado === "activo" ? "Pausar" : "Activar"}</button></div>`).join("") || `<p class="vacio">Todavía no se registra ningún local.</p>`}</div>
+      ${n.estado === "pendiente" ? `<button class="sec" data-a="estadoLocal" data-v="${n.id}" data-n="rechazado">Rechazar</button>` : ""}<button class="sec" data-a="preparar" data-v="${n.id}">Preparar</button><button class="${n.estado === "activo" ? "sec" : "pri"}" data-a="estadoLocal" data-v="${n.id}" data-n="${n.estado === "activo" ? "pausado" : "activo"}">${n.estado === "activo" ? "Pausar" : "Activar"}</button></div>`).join("") || `<p class="vacio">Todavía no se registra ningún local.</p>`}</div>
+    ${bloqueAvisos()}
     <button class="sec" data-a="reintentar">Actualizar</button> <button class="sec" data-a="salir">Cerrar sesión</button></div></main>`,
 };
 
 const cinta = () => (sinRed ? `<div class="cinta mal" role="alert">Sin conexión: los pedidos nuevos no están entrando. Revisa el internet.</div>`
   : !s.miembro ? `<div class="cinta">Estás preparando este local como administrador. <button class="enlaceBtn" data-a="verAdmin">Volver a la lista</button></div>`
   : L.estado === "pendiente" ? `<div class="cinta">Tu local está en revisión. Mientras tanto, arma tu carta y tus mesas.</div>`
+  : L.estado === "rechazado" ? `<div class="cinta">Tu registro no fue aprobado, así que este local no recibe pedidos. Escríbenos si crees que es un error.</div>`
   : L.estado === "pausado" ? `<div class="cinta">Tu local está pausado y no recibe pedidos. Escríbenos para activarlo.</div>` : "");
 function pintar() {
   if (s.etapa !== "local") { $("#app").innerHTML = otras[s.etapa](); return; }
@@ -373,9 +406,20 @@ const acciones = {
   filtro: (d) => { s.filtro = d.v; },
   paso: (d) => { s.paso = d.v; },
   sonido: () => { setTimeout(timbre, 200); },
+  avisos: () => {
+    hacer(async () => {
+      if (avisos.activos) { await quitarAvisos(); guardado("panel_avisos", "no"); }
+      else if (!(await Avisos.pedir())) avisar("El navegador no dio permiso para notificaciones.");
+      else {
+        try { await activarAvisos(); avisar("Listo: este dispositivo te avisa de cada pedido nuevo"); }
+        catch (e) { console.warn(e); avisar("No se pudieron activar las notificaciones en este dispositivo."); }
+      }
+    }).then(redibujar);
+    return true;
+  },
   alternar: () => { s.registro = s.etapa === "entrar" && !s.registro; s.etapa = "entrar"; },
   reintentar: () => { iniciar(); return true; },
-  salir: () => { hacer(async () => { await Datos.salir(); cerrarLocal(); s.etapa = "entrar"; pintar(); }); return true; },
+  salir: () => { hacer(async () => { await quitarAvisos().catch(() => {}); await Datos.salir(); cerrarLocal(); s.etapa = "entrar"; pintar(); }); return true; },
   verAdmin: () => { hacer(async () => { s.lista = await Datos.negocios(); cerrarLocal(); s.etapa = "admin"; pintar(); scrollTo(0, 0); }); return true; },
   preparar: (d) => { hacer(async () => { const mio = await Datos.miNegocio(); await abrirLocal(d.v, mio === d.v); scrollTo(0, 0); }); return true; },
   estadoLocal: (d) => { hacer(async () => { const n = await Datos.cambiarEstado(d.v, d.n); s.lista = s.lista.map((x) => (x.id === n.id ? n : x)); pintar(); avisar(`${n.nombre}: ${ESTADO_LOCAL[n.estado].toLowerCase()}`); }); return true; },
