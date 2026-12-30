@@ -1,5 +1,6 @@
 // Carta pública de un negocio: /carta/?n=<slug>
-// Lee los mismos datos que el panel (por ahora en localStorage; luego vendrán de la base de datos).
+// Con Supabase conectado (js/config.js), la carta y los pedidos son reales y llegan a la pantalla del local.
+// Los negocios de ejemplo siguen leyendo los datos del panel en localStorage y piden por WhatsApp.
 const KEY = "pidedirecto_panel_v1";
 const PERFIL = "pidedirecto_cliente";
 
@@ -7,10 +8,11 @@ let db;
 try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { db = null; }
 if (!db) { db = seedData(); localStorage.setItem(KEY, JSON.stringify(db)); }
 
-const slug = new URLSearchParams(location.search).get("n") || location.hash.slice(1);
-const n = db.negocios.find((x) => x.slug === slug || x.id === slug);
-const carritoKey = "carrito_" + (n ? n.id : "");
-let carrito = JSON.parse(sessionStorage.getItem(carritoKey) || "{}"); // { itemId: cantidad }
+const parametros = new URLSearchParams(location.search);
+const slug = parametros.get("n") || location.hash.slice(1);
+let n = db.negocios.find((x) => x.slug === slug || x.id === slug);
+let carritoKey = "carrito_" + (n ? n.id : "");
+let carrito = JSON.parse(sessionStorage.getItem(carritoKey) || "{}"); // { clave: cantidad }, clave = itemId o itemId~opción~opción
 
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -23,14 +25,20 @@ function toast(msg) {
   const t = $("#toast"); t.textContent = msg; t.classList.add("show");
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2000);
 }
-const recibe = () => n && n.estado !== "pausado";
+const recibe = () => n && (n.enLinea ? n.recibe : n.estado !== "pausado");
 const item = (id) => n.menu.find((i) => i.id === id);
+const opcionesDe = (it) => it.opciones || [];
+// Precio con las opciones elegidas; null = todavía no tiene precio.
+const precioDe = (it, op = []) => opcionesDe(it).reduce((p, o, i) => o.valores[op[i]]?.precio ?? p, it.precio);
 function lineas() {
-  return Object.entries(carrito)
-    .map(([id, cant]) => ({ it: item(id), cant }))
-    .filter((l) => l.it && l.it.disponible && l.cant > 0);
+  return Object.entries(carrito).map(([clave, cant]) => {
+    const [id, ...resto] = clave.split("~");
+    const it = item(id), op = resto.map(Number);
+    if (!it || !it.disponible || cant < 1 || opcionesDe(it).some((o, i) => !o.valores[op[i]])) return null;
+    return { clave, it, op, cant, detalle: opcionesDe(it).map((o, i) => o.valores[op[i]].n).join(", "), precio: precioDe(it, op) };
+  }).filter((l) => l && l.precio != null);
 }
-const total = () => Math.round(lineas().reduce((a, l) => a + l.cant * l.it.precio, 0) * 100) / 100;
+const total = () => Math.round(lineas().reduce((a, l) => a + l.cant * l.precio, 0) * 100) / 100;
 const unidades = () => lineas().reduce((a, l) => a + l.cant, 0);
 
 function pedidosDelCliente(tel) {
@@ -41,7 +49,7 @@ function pedidosDelCliente(tel) {
 
 // ---------- vista principal ----------
 function render() {
-  if (!n) return renderSinNegocio();
+  if (!n) return slug && CONEXION.url ? renderAviso("Esta carta no está disponible", "Revisa el enlace o pregunta en el local.") : renderSinNegocio();
   document.title = `${n.nombre} · Carta digital`;
   document.documentElement.style.setProperty("--c", n.color);
   document.querySelector('meta[name="theme-color"]').content = n.color;
@@ -61,6 +69,10 @@ function render() {
       </div>
       <span class="sello">Pide directo · sin apps</span>
     </header>
+
+    ${n.enLinea ? `<div id="seguimiento">${seguimientoHTML()}</div>` : ""}
+
+    ${mesa && recibe() ? `<div class="puntos">🍽️ Estás pidiendo desde la <b>mesa ${esc(mesa)}</b>.</div>` : ""}
 
     ${!recibe() ? `<div class="aviso">Por ahora este local no está recibiendo pedidos por aquí. Puedes ver la carta igual.</div>` : ""}
 
@@ -89,13 +101,17 @@ function render() {
 }
 
 function productoHTML(it) {
-  const cant = carrito[it.id] || 0;
+  const cant = lineas().filter((l) => l.it === it).reduce((a, l) => a + l.cant, 0);
+  const elige = opcionesDe(it).length > 0;
+  const precios = opcionesDe(it).reduce((ps, o) => [...new Set(o.valores.flatMap((v) => (v.precio == null ? ps : [v.precio])))], [it.precio]);
+  const sinPrecio = precios.some((p) => p == null);
   const foto = it.foto
     ? `<img src="${esc(it.foto)}" alt="${esc(it.nombre)}" loading="lazy">`
     : `<span class="foto-vacia">${esc(it.nombre.slice(0, 1))}</span>`;
   let control;
   if (!it.disponible) control = `<span class="agotado">Agotado</span>`;
-  else if (!recibe()) control = "";
+  else if (!recibe() || sinPrecio) control = "";
+  else if (elige) control = `<button class="mas" data-action="elegir" data-id="${it.id}" aria-label="Elegir ${esc(it.nombre)}">${cant || "+"}</button>`;
   else if (!cant) control = `<button class="mas" data-action="sumar" data-id="${it.id}" aria-label="Agregar ${esc(it.nombre)}">+</button>`;
   else control = `<div class="cant"><button data-action="restar" data-id="${it.id}" aria-label="Quitar uno">−</button><b>${cant}</b><button data-action="sumar" data-id="${it.id}" aria-label="Agregar uno">+</button></div>`;
   return `<article class="prod ${it.disponible ? "" : "off"}">
@@ -103,7 +119,7 @@ function productoHTML(it) {
     <div class="prod-info">
       <h3>${esc(it.nombre)}</h3>
       ${it.descripcion ? `<p>${esc(it.descripcion)}</p>` : ""}
-      <div class="prod-pie"><span class="precio">${money(it.precio)}</span>${control}</div>
+      <div class="prod-pie"><span class="precio">${sinPrecio ? "Precio pendiente" : (precios.length > 1 ? "Desde " : "") + money(Math.min(...precios))}</span>${control}</div>
     </div>
   </article>`;
 }
@@ -119,23 +135,25 @@ function renderSinNegocio() {
 }
 
 // ---------- hoja del pedido ----------
+const NOMBRES_FORMA = { local: "🍽️ Comer aquí", retiro: "🏪 Retiro en el local", delivery: "🛵 Delivery" };
+const formas = () => (mesa ? ["local"] : n.enLinea ? ["local", "retiro", "delivery"].filter((f) => n.formas.includes(f)) : ["retiro", "delivery"]);
 function abrirPedido() {
   const perfil = JSON.parse(localStorage.getItem(PERFIL) || "{}");
   $("#sheetBody").innerHTML = `
     <div class="sheet-head"><h2>Tu pedido</h2><button class="x" data-action="cerrar" aria-label="Cerrar">✕</button></div>
     <div id="lineas">${lineasHTML()}</div>
     <form id="formPedido" class="form">
-      <label>Tu nombre<input name="nombre" required autocomplete="name" value="${esc(perfil.nombre)}"></label>
-      <label>Tu WhatsApp<input name="telefono" required inputmode="tel" autocomplete="tel" placeholder="09…" value="${esc(perfil.telefono)}"></label>
+      <label>Tu nombre<input name="nombre" required maxlength="80" autocomplete="name" value="${esc(perfil.nombre)}"></label>
+      <label>Tu WhatsApp<input name="telefono" required maxlength="25" inputmode="tel" autocomplete="tel" placeholder="09…" value="${esc(perfil.telefono)}"></label>
       <div id="miPuntos" class="mis-puntos"></div>
-      <div class="tipo">
-        <label><input type="radio" name="tipo" value="retiro" checked> 🏪 Retiro en el local</label>
-        <label><input type="radio" name="tipo" value="delivery"> 🛵 Delivery</label>
-      </div>
-      <label id="dirWrap" class="hidden">Dirección de entrega<input name="direccion" autocomplete="street-address" placeholder="Calle, número, referencia" value="${esc(perfil.direccion)}"></label>
-      <label>Nota (opcional)<input name="nota" placeholder="Sin cebolla, timbre no funciona…"></label>
-      <button class="enviar">Pedir por WhatsApp · <span id="totalBtn">${money(total())}</span></button>
-      <small class="legal">Se abrirá WhatsApp con tu pedido listo. Pagas directo al local.</small>
+      ${mesa ? `<input type="hidden" name="tipo" value="local"><p class="mis-puntos">🍽️ Para la mesa ${esc(mesa)}</p>` : `<div class="tipo">
+        ${formas().map((f, i) => `<label><input type="radio" name="tipo" value="${f}" ${i ? "" : "checked"}> ${NOMBRES_FORMA[f]}</label>`).join("\n        ")}
+      </div>`}
+      ${n.enLinea && !mesa ? `<label id="llegadaWrap" class="${formas()[0] === "local" ? "" : "hidden"}">¿A qué hora llegas? (opcional)<input name="llegada" maxlength="60" placeholder="Llego a las 19:30"></label>` : ""}
+      <label id="dirWrap" class="${formas()[0] === "delivery" ? "" : "hidden"}">Dirección de entrega<input name="direccion" maxlength="250" autocomplete="street-address" placeholder="Calle, número, referencia" value="${esc(perfil.direccion)}"></label>
+      <label>Nota (opcional)<input name="nota" maxlength="300" placeholder="Sin cebolla, timbre no funciona…"></label>
+      <button class="enviar">${n.enLinea ? "Enviar pedido" : "Pedir por WhatsApp"} · <span id="totalBtn">${money(total())}</span></button>
+      <small class="legal">${n.enLinea ? "El local lo revisa y te confirma aquí mismo. Pagas directo al local." : "Se abrirá WhatsApp con tu pedido listo. Pagas directo al local."}</small>
     </form>`;
   $("#sheet").classList.remove("hidden");
   document.body.classList.add("sin-scroll");
@@ -144,10 +162,10 @@ function abrirPedido() {
 function lineasHTML() {
   const ls = lineas();
   if (!ls.length) return `<p class="vacio">Tu pedido está vacío.</p>`;
-  return ls.map(({ it, cant }) => `
+  return ls.map(({ it, clave, cant, detalle, precio }) => `
     <div class="linea">
-      <div class="cant"><button type="button" data-action="restar" data-id="${it.id}" aria-label="Quitar uno">−</button><b>${cant}</b><button type="button" data-action="sumar" data-id="${it.id}" aria-label="Agregar uno">+</button></div>
-      <span class="grow">${esc(it.nombre)}</span><b>${money(it.precio * cant)}</b>
+      <div class="cant"><button type="button" data-action="restar" data-id="${clave}" aria-label="Quitar uno">−</button><b>${cant}</b><button type="button" data-action="sumar" data-id="${clave}" aria-label="Agregar uno">+</button></div>
+      <span class="grow">${esc(it.nombre)}${detalle ? `<small>${esc(detalle)}</small>` : ""}</span><b>${money(precio * cant)}</b>
     </div>`).join("") + `<div class="linea total"><span class="grow">Total</span><b>${money(total())}</b></div>`;
 }
 function actualizarPuntos() {
@@ -172,13 +190,14 @@ function enviarPedido(f) {
   if (!ls.length) return toast("Agrega algo a tu pedido");
   const d = Object.fromEntries(new FormData(f));
   if (d.tipo === "delivery" && !d.direccion.trim()) return toast("Escribe la dirección de entrega");
+  if (n.enLinea) return enviarEnLinea(f, d, ls);
   localStorage.setItem(PERFIL, JSON.stringify({ nombre: d.nombre.trim(), telefono: d.telefono.trim(), direccion: d.direccion.trim() }));
 
   const max = Math.max(1000, ...db.pedidos.map((p) => Number(String(p.id).slice(1)) || 0));
   const pedido = {
     id: "P" + (max + 1), negocioId: n.id, fecha: new Date().toISOString(),
     cliente: d.nombre.trim(), telefono: d.telefono.trim(),
-    items: ls.map(({ it, cant }) => ({ nombre: it.nombre, cant, precio: it.precio })),
+    items: ls.map(({ it, cant, precio }) => ({ nombre: it.nombre, cant, precio })),
     total: total(), estado: "nuevo", tipo: d.tipo,
     direccion: d.tipo === "delivery" ? d.direccion.trim() : "", nota: d.nota.trim(),
   };
@@ -217,6 +236,136 @@ function enviarPedido(f) {
   render();
 }
 
+// ---------- opciones de un plato ----------
+function abrirOpciones(id) {
+  const it = item(id);
+  $("#sheetBody").innerHTML = `
+    <div class="sheet-head"><h2>${esc(it.nombre)}</h2><button class="x" data-action="cerrar" aria-label="Cerrar">✕</button></div>
+    ${it.descripcion ? `<p class="legal" style="text-align:left">${esc(it.descripcion)}</p>` : ""}
+    <form id="formOpciones" class="form" data-id="${it.id}">
+      ${opcionesDe(it).map((o, i) => `<fieldset class="opciones"><legend>${esc(o.nombre)}</legend><div class="tipo">${o.valores.map((v, j) => `
+        <label><input type="radio" name="op${i}" value="${j}" required> ${esc(v.n)}${v.precio != null ? ` · ${money(v.precio)}` : ""}</label>`).join("")}</div></fieldset>`).join("")}
+      <button class="enviar">Agregar</button>
+    </form>`;
+  $("#sheet").classList.remove("hidden");
+  document.body.classList.add("sin-scroll");
+}
+
+// ---------- pedidos en línea ----------
+let mesa = "";   // viene en el enlace del QR: ?n=local&mesa=4
+let miPedido = null; // último pedido enviado desde este celular
+const FIN = ["entregado", "rechazado", "cancelado"];
+async function llamar(funcion, datos) {
+  let r, cuerpo;
+  try {
+    r = await fetch(`${CONEXION.url}/rest/v1/rpc/${funcion}`, {
+      method: "POST", headers: { apikey: CONEXION.clave, "content-type": "application/json" }, body: JSON.stringify(datos), signal: AbortSignal.timeout(15000),
+    });
+    cuerpo = await r.json();
+  } catch (e) { throw Object.assign(new Error("No hay conexión. Revisa tu internet e intenta otra vez."), { red: true }); }
+  if (r.ok) return cuerpo;
+  const propio = /^(P0001|PD\d+)$/.test(cuerpo.code || "");
+  throw Object.assign(new Error(propio ? cuerpo.message : "No se pudo enviar. Intenta otra vez."), { code: cuerpo.code });
+}
+const pedidoKey = () => "pedido_" + n.id;
+function recordarPedido(p) { miPedido = p; localStorage.setItem(pedidoKey(), JSON.stringify(p)); }
+function olvidarPedido() { miPedido = null; localStorage.removeItem(pedidoKey()); }
+const hora = (t) => new Date(t).toLocaleTimeString("es-EC", { hour: "2-digit", minute: "2-digit", hour12: false });
+
+async function cargarCarta() {
+  const c = await llamar("ver_carta", { p_slug: slug });
+  if (c) n = { ...c, enLinea: true, promos: [], puntos: { activo: false } };
+  return c;
+}
+async function conectar() {
+  if (!slug || !CONEXION.url) return render();
+  renderAviso("Abriendo la carta…", "");
+  try { if (!(await cargarCarta())) return render(); }
+  catch (e) { return renderAviso("No pudimos abrir la carta", e.message, `<button class="enviar" data-action="reintentar">Intentar otra vez</button>`); }
+  carritoKey = "carrito_" + n.id;
+  carrito = JSON.parse(sessionStorage.getItem(carritoKey) || "{}");
+  const pedida = parametros.get("mesa") || "";
+  mesa = n.mesas.includes(pedida) && n.formas.includes("local") ? pedida : "";
+  miPedido = JSON.parse(localStorage.getItem(pedidoKey()) || "null");
+  // un pedido de hace más de 6 horas ya no interesa
+  if (miPedido && Date.now() - Date.parse(miPedido.creado) > 6 * 36e5) olvidarPedido();
+  render();
+  if (miPedido) seguir();
+}
+function renderAviso(titulo, texto, extra = "") {
+  document.title = "Carta digital";
+  $("#app").innerHTML = `<main class="menu listo" style="padding-top:80px"><h2>${titulo}</h2><p>${esc(texto)}</p>${extra}</main>`;
+}
+
+let idPedido = null, enviando = false; // el mismo id en cada reintento: la base no lo duplica
+async function enviarEnLinea(f, d, ls) {
+  if (enviando) return;
+  const texto = (k) => String(d[k] || "").trim();
+  if (soloDigitos(d.telefono).length < 9) return toast("Escribe un teléfono válido");
+  const perfil = JSON.parse(localStorage.getItem(PERFIL) || "{}");
+  localStorage.setItem(PERFIL, JSON.stringify({ nombre: texto("nombre"), telefono: texto("telefono"), direccion: texto("direccion") || perfil.direccion || "" }));
+  const datos = {
+    tipo: d.tipo, cliente: texto("nombre"), telefono: texto("telefono"), nota: texto("nota"),
+    ...(d.tipo === "delivery" ? { direccion: texto("direccion") } : {}),
+    ...(d.tipo === "local" ? (mesa ? { mesa } : { llegada: texto("llegada") }) : {}),
+    items: ls.map((l) => ({ plato: l.it.id, cant: l.cant, op: l.op })),
+  };
+  idPedido ??= crypto.randomUUID();
+  const boton = f.querySelector(".enviar"), antes = boton.innerHTML;
+  enviando = true; boton.disabled = true; boton.textContent = "Enviando…";
+  try {
+    let p;
+    try { p = await llamar("crear_pedido", { p_id: idPedido, p_slug: slug, p_datos: datos, p_total: total() }); }
+    catch (e) {
+      // el primer intento sí había llegado, y después cambió algo: muestra el que tiene el local
+      if (e.code !== "PD001") throw e;
+      p = await llamar("ver_pedido", { p_id: idPedido });
+      toast("Tu pedido ya había llegado sin los últimos cambios");
+    }
+    idPedido = null; carrito = {}; guardarCarrito(); recordarPedido(p);
+    cerrarPedido(); render(); scrollTo({ top: 0 }); seguir();
+  } catch (e) {
+    boton.disabled = false; boton.innerHTML = antes;
+    toast(e.message);
+    if (e.code === "PD002") { // cambió la carta: actualiza precios y platos, sin cerrar el pedido
+      try { await cargarCarta(); render(); $("#lineas").innerHTML = lineasHTML(); $("#totalBtn").textContent = money(total()); } catch (e2) { /* se queda como estaba */ }
+    }
+  } finally { enviando = false; }
+}
+
+function seguimientoHTML() {
+  const p = miPedido;
+  if (!p) return "";
+  const [titulo, texto] = {
+    nuevo: ["Esperando al local", "Ya tienen tu pedido. Aquí verás cuando lo acepten."],
+    preparando: ["Pedido aceptado", p.para ? `Estará listo cerca de las ${hora(p.para)}.` : "Lo están preparando."],
+    listo: { retiro: ["Listo para retirar", "Ya puedes pasar por él."], delivery: ["Tu pedido está listo", "Sale pronto a tu dirección."], local: ["Tu pedido está listo", "Ya te lo llevan."] }[p.tipo],
+    entregado: p.tipo === "delivery" ? ["Salió a entrega", "Va en camino a tu dirección."] : ["Pedido entregado", "Gracias por pedir directo."],
+    rechazado: ["El local no pudo aceptar tu pedido", p.motivo],
+    cancelado: ["Tu pedido se canceló", p.motivo],
+  }[p.estado];
+  return `<section class="seguimiento ${p.estado}" role="status"><small>Pedido #${p.num} · ${money(p.total)}</small><b>${titulo}</b><span>${esc(texto)}</span>
+    <div>${n.whatsapp ? `<a href="https://wa.me/${internacional(n.whatsapp)}?text=${encodeURIComponent(`Hola, escribo por mi pedido #${p.num}`)}" target="_blank" rel="noopener">Escribir al local</a>` : ""}${FIN.includes(p.estado) ? `<button class="link-btn" data-action="otroPedido">Cerrar</button>` : ""}</div></section>`;
+}
+// 0991234567 (Ecuador) -> 593991234567
+const internacional = (t) => soloDigitos(t).replace(/^0(?=\d{9}$)/, "593");
+let espera;
+async function seguir() {
+  clearTimeout(espera);
+  if (!miPedido || FIN.includes(miPedido.estado)) return;
+  if (document.visibilityState === "visible") {
+    try {
+      const p = await llamar("ver_pedido", { p_id: miPedido.id });
+      if (!miPedido) return;
+      if (!p) olvidarPedido();
+      else if (p.estado !== miPedido.estado) recordarPedido(p);
+      if ($("#seguimiento")) $("#seguimiento").innerHTML = seguimientoHTML();
+    } catch (e) { /* reintenta en la próxima vuelta */ }
+  }
+  clearTimeout(espera); espera = setTimeout(seguir, 8000);
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && miPedido) seguir(); });
+
 // ---------- eventos ----------
 document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-action]");
@@ -233,7 +382,10 @@ document.addEventListener("click", (e) => {
       $("#lineas").innerHTML = lineasHTML();
       $("#totalBtn").textContent = money(total());
     }
-  } else if (a === "abrirPedido") abrirPedido();
+  } else if (a === "elegir") abrirOpciones(el.dataset.id);
+  else if (a === "otroPedido") { olvidarPedido(); render(); }
+  else if (a === "reintentar") conectar();
+  else if (a === "abrirPedido") abrirPedido();
   else if (a === "cerrar") cerrarPedido();
   else if (a === "cerrarFondo" && e.target === el) cerrarPedido();
   else if (a === "irCat") {
@@ -243,10 +395,19 @@ document.addEventListener("click", (e) => {
   }
 });
 document.addEventListener("change", (e) => {
-  if (e.target.name === "tipo") $("#dirWrap").classList.toggle("hidden", e.target.value !== "delivery");
+  if (e.target.name !== "tipo") return;
+  $("#dirWrap").classList.toggle("hidden", e.target.value !== "delivery");
+  $("#llegadaWrap")?.classList.toggle("hidden", e.target.value !== "local");
 });
 document.addEventListener("input", (e) => { if (e.target.name === "telefono") actualizarPuntos(); });
 document.addEventListener("submit", (e) => {
+  if (e.target.id === "formOpciones") {
+    e.preventDefault();
+    const clave = [e.target.dataset.id, ...new FormData(e.target).values()].join("~");
+    carrito[clave] = (carrito[clave] || 0) + 1;
+    guardarCarrito(); cerrarPedido(); render();
+    return;
+  }
   if (e.target.id !== "formPedido") return;
   e.preventDefault();
   enviarPedido(e.target);
@@ -254,10 +415,10 @@ document.addEventListener("submit", (e) => {
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") cerrarPedido(); });
 // Si el panel cambia el menú en otra pestaña, la carta se actualiza sola.
 window.addEventListener("storage", (e) => {
-  if (e.key !== KEY || !e.newValue) return;
+  if (e.key !== KEY || !e.newValue || n?.enLinea) return;
   db = JSON.parse(e.newValue);
   Object.assign(n || {}, db.negocios.find((x) => x.id === n?.id) || {});
   render();
 });
 
-render();
+conectar();
